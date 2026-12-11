@@ -1,0 +1,642 @@
+{
+  "name": "Lead scorer — Sheets + LLM + HubSpot",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "A cada 15 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -460,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Escolha a planilha de leads"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Ler leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        -240,
+        340
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Node: \"Selecionar pendentes\"\n// Entrada: todas as linhas da aba de leads (Google Sheets -> Get Row(s)).\n// Saída: um item por linha pendente, marcado com _acao:\n//   processar  -> deve ir para o LLM\n//   duplicado  -> mesmo e-mail de uma linha já resolvida ou de outra linha do lote\n//   erro       -> não há e-mail, então não dá para casar no CRM\n//\n// Por que row_number e não e-mail: a planilha pode ter a mesma pessoa em duas\n// linhas. Atualizar \"a linha com este e-mail\" acertaria a errada; row_number\n// identifica exatamente a linha lida.\n\nconst PENDENTES = new Set(['novo', 'erro', '']);\nconst RESOLVIDOS = new Set(['enviado_crm', 'descartado', 'duplicado']);\n\nfunction chave(nome) {\n  return String(nome).toLowerCase().replace(/[\\s_-]/g, '');\n}\n\nfunction campo(row, ...nomes) {\n  const mapa = {};\n  for (const k of Object.keys(row)) mapa[chave(k)] = row[k];\n  for (const nome of nomes) {\n    const v = mapa[chave(nome)];\n    if (v !== undefined && v !== null && String(v).trim() !== '') return v;\n  }\n  return undefined;\n}\n\nfunction normalizarEmail(valor) {\n  return String(valor ?? '').trim().toLowerCase().replace(/\\s+/g, '');\n}\n\nconst itens = $input.all().map((item) => item.json);\n\n// 1) Agrupa por e-mail para saber o que já foi resolvido.\nconst grupos = new Map();\nconst semEmail = [];\n\nfor (const row of itens) {\n  const email = normalizarEmail(campo(row, 'email', 'e-mail', 'mail'));\n  const status = String(campo(row, 'status') ?? '').trim().toLowerCase();\n  const linha = {\n    row,\n    email,\n    status,\n    row_number: Number(campo(row, 'row_number', 'rownumber') ?? 0),\n  };\n\n  if (!email) {\n    if (PENDENTES.has(status)) semEmail.push(linha);\n    continue;\n  }\n\n  if (!grupos.has(email)) grupos.set(email, { linhas: [], resolvido: false });\n  const grupo = grupos.get(email);\n  grupo.linhas.push(linha);\n  if (RESOLVIDOS.has(status)) grupo.resolvido = true;\n}\n\n// 2) Uma linha pendente por e-mail é processada; as outras são marcadas.\nconst saida = [];\n\nfor (const [email, grupo] of grupos) {\n  if (grupo.resolvido) continue;\n\n  const pendentes = grupo.linhas\n    .filter((l) => PENDENTES.has(l.status))\n    .sort((a, b) => a.row_number - b.row_number);\n\n  pendentes.forEach((linha, indice) => {\n    saida.push({\n      json: {\n        ...linha.row,\n        row_number: linha.row_number,\n        _email: email,\n        _status_planilha: linha.status,\n        _acao: indice === 0 ? 'processar' : 'duplicado',\n        _motivo: indice === 0 ? '' : 'mesmo e-mail de outra linha pendente deste lote',\n      },\n    });\n  });\n}\n\nfor (const linha of semEmail) {\n  saida.push({\n    json: {\n      ...linha.row,\n      row_number: linha.row_number,\n      _email: '',\n      _status_planilha: linha.status,\n      _acao: 'erro',\n      _motivo: 'linha sem e-mail: não há chave para casar no CRM',\n    },\n  });\n}\n\nreturn saida;\n"
+      },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Selecionar pendentes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -20,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "regra-processar",
+                    "leftValue": "={{ $json._acao }}",
+                    "rightValue": "processar",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "processar"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "regra-duplicado",
+                    "leftValue": "={{ $json._acao }}",
+                    "rightValue": "duplicado",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "duplicado"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "regra-erro",
+                    "leftValue": "={{ $json._acao }}",
+                    "rightValue": "erro",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "erro"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Rota por ação",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [
+        200,
+        340
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Node: \"Normalizar campos\"\n// Padroniza o que veio da planilha antes de mandar para o LLM e para o CRM:\n// e-mail minúsculo, telefone só dígitos com DDI 55, site sem protocolo,\n// nome em capitalização de título e texto em uma única linha.\n\nfunction chave(nome) {\n  return String(nome).toLowerCase().replace(/[\\s_-]/g, '');\n}\n\nfunction campo(row, ...nomes) {\n  const mapa = {};\n  for (const k of Object.keys(row)) mapa[chave(k)] = row[k];\n  for (const nome of nomes) {\n    const v = mapa[chave(nome)];\n    if (v !== undefined && v !== null && String(v).trim() !== '') return v;\n  }\n  return undefined;\n}\n\nfunction texto(valor) {\n  return String(valor ?? '').replace(/\\s+/g, ' ').trim();\n}\n\n// Nomes em CAIXA ALTA ou tudo minúsculo viram \"Ricardo Mendes\".\n// Partículas ficam minúsculas: \"joao da silva\" -> \"Joao da Silva\".\nconst PARTICULAS = new Set(['de', 'da', 'do', 'das', 'dos', 'e']);\n\nfunction titulo(valor) {\n  const palavras = texto(valor).toLowerCase().split(' ');\n  return palavras\n    .map((palavra, i) => (i > 0 && PARTICULAS.has(palavra) ? palavra : palavra.replace(/^([a-zà-ÿ])/, (m) => m.toUpperCase())))\n    .join(' ');\n}\n\nfunction email(valor) {\n  return texto(valor).toLowerCase().replace(/\\s+/g, '');\n}\n\n// E.164: só dígitos, com 55 na frente quando vier número brasileiro sem DDI.\nfunction telefone(valor) {\n  const digitos = String(valor ?? '').replace(/\\D/g, '');\n  if (!digitos) return '';\n  if (digitos.length === 10 || digitos.length === 11) return `55${digitos}`;\n  if (digitos.startsWith('55') && (digitos.length === 12 || digitos.length === 13)) return digitos;\n  return digitos;\n}\n\nfunction site(valor) {\n  return texto(valor)\n    .replace(/^https?:\\/\\//i, '')\n    .replace(/^www\\./i, '')\n    .replace(/\\/+$/, '')\n    .toLowerCase();\n}\n\n// Unifica as origens que aparecem escritas de jeitos diferentes na planilha.\nconst ORIGENS = {\n  site: 'site',\n  site_novo: 'site',\n  formulario: 'site',\n  indicacao: 'indicacao',\n  linkedin: 'linkedin',\n  cold_outbound: 'cold_outbound',\n  outbound: 'cold_outbound',\n  evento: 'evento',\n  instagram: 'instagram',\n};\n\nfunction origem(valor) {\n  const bruto = texto(valor).toLowerCase().replace(/\\s+/g, '_');\n  return ORIGENS[bruto] ?? bruto;\n}\n\nreturn $input.all().map((item) => {\n  const row = item.json;\n\n  return {\n    json: {\n      row_number: Number(row.row_number ?? 0),\n      email: email(campo(row, 'email', 'e-mail')) || item.json._email || '',\n      nome: titulo(campo(row, 'nome', 'name', 'contato')),\n      empresa: texto(campo(row, 'empresa', 'company')),\n      cargo: texto(campo(row, 'cargo', 'cargo_funcao', 'jobtitle')),\n      telefone: telefone(campo(row, 'telefone', 'phone', 'celular', 'whatsapp')),\n      site: site(campo(row, 'site', 'website', 'url')),\n      origem: origem(campo(row, 'origem', 'source')),\n      mensagem: texto(campo(row, 'mensagem', 'message', 'observacao')),\n      status_anterior: item.json._status_planilha ?? '',\n    },\n  };\n});\n"
+      },
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Normalizar campos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        460,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Node: \"Preparar requisição LLM\"\n// Monta o corpo exato da chamada à API da OpenAI e mantém os dados do lead\n// no item, para os nós seguintes não dependerem de reparsear a resposta.\n//\n// O schema vai em response_format.json_schema com strict: true: a própria API\n// garante o formato, então não existe parsing de texto livre em lugar nenhum.\n\nconst MODELO_PADRAO = 'gpt-4o-mini';\n\nconst SCHEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['score', 'justificativa', 'linha_abertura'],\n  properties: {\n    score: { type: 'integer', enum: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] },\n    justificativa: { type: 'string' },\n    linha_abertura: { type: 'string' },\n  },\n};\n\nconst SISTEMA = [\n  'Você qualifica leads B2B para um desenvolvedor freelancer que vende integração de APIs (WSO2), automação de processos (n8n) e backend (Java/C#).',\n  'Dê uma nota de 1 a 10 para o quanto esse lead tem necessidade real e urgência de contratar alguém como ele.',\n  'Critérios, em ordem de peso:',\n  '1. Dor explícita e concreta na mensagem (integração travada, processo manual, sistema legado, prazo apertado) vale mais que empresa grande.',\n  '2. Sinais de orçamento ou de decisão (é da área de TI, menciona time, projeto, contrato, prazo).',\n  '3. Encaixe na oferta: WSO2, API, integração, automação, n8n, Java, C#, backend.',\n  'Nota 1-3: fora do perfil, estudante, vaga de emprego, spam ou pedido genérico sem dor.',\n  'Nota 4-6: encaixe parcial ou dor vaga.',\n  'Nota 7-10: dor clara e encaixe direto na oferta.',\n  'A justificativa deve citar o que está escrito no lead, em no máximo 2 frases, sem inventar informação que não esteja nos dados.',\n  'A linha_abertura é a primeira frase de uma mensagem para essa pessoa: no máximo 2 frases, específica para o que ela escreveu, sem elogio genérico, sem \"espero que esteja bem\", sem promessa de resultado.',\n].join('\\n');\n\nfunction ficha(lead) {\n  const campos = [\n    ['Nome', lead.nome],\n    ['Empresa', lead.empresa],\n    ['Cargo', lead.cargo],\n    ['Site', lead.site],\n    ['Origem', lead.origem],\n    ['Mensagem', lead.mensagem],\n  ];\n  return campos\n    .filter(([, valor]) => valor && String(valor).trim() !== '')\n    .map(([rotulo, valor]) => `${rotulo}: ${valor}`)\n    .join('\\n');\n}\n\nreturn $input.all().map((item) => {\n  const lead = item.json;\n\n  const corpo = {\n    model: MODELO_PADRAO,\n    temperature: 0,\n    response_format: {\n      type: 'json_schema',\n      json_schema: { name: 'lead_score', strict: true, schema: SCHEMA },\n    },\n    messages: [\n      { role: 'system', content: SISTEMA },\n      { role: 'user', content: `Dados do lead:\\n${ficha(lead)}` },\n    ],\n  };\n\n  return {\n    json: {\n      row_number: lead.row_number,\n      email: lead.email,\n      nome: lead.nome,\n      empresa: lead.empresa,\n      cargo: lead.cargo,\n      telefone: lead.telefone,\n      site: lead.site,\n      origem: lead.origem,\n      corpo: JSON.stringify(corpo),\n    },\n  };\n});\n"
+      },
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Preparar requisição LLM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.corpo }}",
+        "options": {
+          "timeout": 60000,
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "Classificar com LLM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        200
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Node: \"Validar resposta do LLM\"\n// A API devolve content como string JSON (mesmo com strict schema).\n// Aqui: parse + validação explícita do contrato. Qualquer desvio vira\n// ok=false com o motivo em `erro`, para a linha ser marcada e reprocessada.\n\nconst SCORE_MIN = 1;\nconst SCORE_MAX = 10;\nconst MAX_JUSTIFICATIVA = 800;\nconst MAX_ABERTURA = 600;\n\nreturn $input.all().map((item, indice) => {\n  // Os dados do lead vêm do nó anterior a este (a resposta HTTP só traz a resposta).\n  const lead = $('Preparar requisição LLM').all()[indice]?.json ?? {};\n\n  const base = {\n    row_number: lead.row_number,\n    email: lead.email ?? '',\n    nome: lead.nome ?? '',\n    empresa: lead.empresa ?? '',\n    cargo: lead.cargo ?? '',\n    telefone: lead.telefone ?? '',\n    site: lead.site ?? '',\n  };\n\n  const falha = (motivo) => ({ json: { ...base, ok: false, erro: motivo } });\n\n  const escolha = item.json?.choices?.[0];\n  const mensagem = escolha?.message;\n\n  if (!mensagem) return falha('resposta sem choices[0].message');\n  if (mensagem.refusal) {\n    return falha(`recusa do modelo: ${String(mensagem.refusal).slice(0, 200)}`);\n  }\n  if (escolha.finish_reason === 'length') {\n    return falha('resposta truncada por limite de tokens');\n  }\n\n  const conteudo = mensagem.content;\n  if (typeof conteudo !== 'string' || conteudo.trim() === '') {\n    return falha('content vazio');\n  }\n\n  let dados;\n  try {\n    dados = JSON.parse(conteudo);\n  } catch (erro) {\n    return falha(`JSON inválido: ${erro.message}`);\n  }\n\n  const { score, justificativa, linha_abertura: abertura } = dados ?? {};\n\n  if (!Number.isInteger(score) || score < SCORE_MIN || score > SCORE_MAX) {\n    return falha(`score fora do contrato: ${JSON.stringify(dados?.score)}`);\n  }\n  if (typeof justificativa !== 'string' || justificativa.trim() === '') {\n    return falha('justificativa ausente');\n  }\n  if (typeof abertura !== 'string' || abertura.trim() === '') {\n    return falha('linha_abertura ausente');\n  }\n  if (justificativa.length > MAX_JUSTIFICATIVA) {\n    return falha('justificativa acima do tamanho máximo');\n  }\n  if (abertura.length > MAX_ABERTURA) {\n    return falha('linha_abertura acima do tamanho máximo');\n  }\n\n  return {\n    json: {\n      ...base,\n      ok: true,\n      score,\n      justificativa: justificativa.trim(),\n      linha_abertura: abertura.trim(),\n      modelo: item.json.model ?? '',\n    },\n  };\n});\n"
+      },
+      "id": "a1000000-0000-4000-8000-000000000008",
+      "name": "Validar resposta do LLM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "cond-ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000009",
+      "name": "Classificação válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1340,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "cond-score",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": 7,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000a",
+      "name": "Score >= 7?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1560,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"inputs\": [ { \"idProperty\": \"email\", \"id\": $json.email, \"properties\": { \"email\": $json.email, \"firstname\": $json.nome, \"company\": $json.empresa, \"jobtitle\": $json.cargo, \"phone\": $json.telefone, \"website\": $json.site, \"hs_lead_status\": \"OPEN\" } } ] } }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "a1000000-0000-4000-8000-00000000000b",
+      "name": "Salvar no HubSpot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1780,
+        40
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Escolha a planilha de leads"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "row_number"
+          ],
+          "value": {
+            "row_number": "={{ $('Validar resposta do LLM').item.json.row_number }}",
+            "status": "enviado_crm",
+            "score": "={{ $('Validar resposta do LLM').item.json.score }}",
+            "justificativa": "={{ $('Validar resposta do LLM').item.json.justificativa }}",
+            "linha_abertura": "={{ $('Validar resposta do LLM').item.json.linha_abertura }}",
+            "erro": "",
+            "atualizado_em": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000c",
+      "name": "Marcar enviado ao CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        2000,
+        40
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Escolha a planilha de leads"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "row_number"
+          ],
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "status": "descartado",
+            "score": "={{ $json.score }}",
+            "justificativa": "={{ $json.justificativa }}",
+            "linha_abertura": "={{ $json.linha_abertura }}",
+            "erro": "",
+            "atualizado_em": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000d",
+      "name": "Marcar descartado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1780,
+        180
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Escolha a planilha de leads"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "row_number"
+          ],
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "status": "erro",
+            "erro": "={{ $json.erro }}",
+            "atualizado_em": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000e",
+      "name": "Marcar erro",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        1560,
+        340
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "",
+          "cachedResultName": "Escolha a planilha de leads"
+        },
+        "sheetName": {
+          "__rl": true,
+          "mode": "name",
+          "value": "Leads"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "row_number"
+          ],
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "status": "duplicado",
+            "erro": "={{ $json._motivo }}",
+            "atualizado_em": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000f",
+      "name": "Marcar duplicado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        460,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "A cada 15 minutos": {
+      "main": [
+        [
+          {
+            "node": "Ler leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler leads": {
+      "main": [
+        [
+          {
+            "node": "Selecionar pendentes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Selecionar pendentes": {
+      "main": [
+        [
+          {
+            "node": "Rota por ação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rota por ação": {
+      "main": [
+        [
+          {
+            "node": "Normalizar campos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar duplicado",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalizar campos": {
+      "main": [
+        [
+          {
+            "node": "Preparar requisição LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar requisição LLM": {
+      "main": [
+        [
+          {
+            "node": "Classificar com LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classificar com LLM": {
+      "main": [
+        [
+          {
+            "node": "Validar resposta do LLM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar resposta do LLM": {
+      "main": [
+        [
+          {
+            "node": "Classificação válida?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classificação válida?": {
+      "main": [
+        [
+          {
+            "node": "Score >= 7?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar erro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score >= 7?": {
+      "main": [
+        [
+          {
+            "node": "Salvar no HubSpot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Marcar descartado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Salvar no HubSpot": {
+      "main": [
+        [
+          {
+            "node": "Marcar enviado ao CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {},
+  "tags": []
+}
