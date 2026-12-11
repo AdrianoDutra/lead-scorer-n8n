@@ -1,0 +1,375 @@
+{
+  "name": "Lead scorer — Sheets + LLM + HubSpot",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 15 }] }
+      },
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "name": "A cada 15 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-460, 340]
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": { "__rl": true, "mode": "list", "value": "", "cachedResultName": "Escolha a planilha de leads" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Leads" },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000002",
+      "name": "Ler leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [-240, 340],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": { "mode": "runOnceForAllItems", "jsCode": "" },
+      "id": "a1000000-0000-4000-8000-000000000003",
+      "name": "Selecionar pendentes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-20, 340]
+    },
+    {
+      "parameters": {
+        "mode": "rules",
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+                "conditions": [
+                  {
+                    "id": "regra-processar",
+                    "leftValue": "={{ $json._acao }}",
+                    "rightValue": "processar",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "processar"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+                "conditions": [
+                  {
+                    "id": "regra-duplicado",
+                    "leftValue": "={{ $json._acao }}",
+                    "rightValue": "duplicado",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "duplicado"
+            },
+            {
+              "conditions": {
+                "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+                "conditions": [
+                  {
+                    "id": "regra-erro",
+                    "leftValue": "={{ $json._acao }}",
+                    "rightValue": "erro",
+                    "operator": { "type": "string", "operation": "equals" }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "outputKey": "erro"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "name": "Rota por ação",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.5,
+      "position": [200, 340]
+    },
+    {
+      "parameters": { "mode": "runOnceForAllItems", "jsCode": "" },
+      "id": "a1000000-0000-4000-8000-000000000005",
+      "name": "Normalizar campos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 200]
+    },
+    {
+      "parameters": { "mode": "runOnceForAllItems", "jsCode": "" },
+      "id": "a1000000-0000-4000-8000-000000000006",
+      "name": "Preparar requisição LLM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.corpo }}",
+        "options": {
+          "timeout": 60000,
+          "response": { "response": { "neverError": true } }
+        }
+      },
+      "id": "a1000000-0000-4000-8000-000000000007",
+      "name": "Classificar com LLM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [900, 200],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": { "mode": "runOnceForAllItems", "jsCode": "" },
+      "id": "a1000000-0000-4000-8000-000000000008",
+      "name": "Validar resposta do LLM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1120, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "cond-ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-000000000009",
+      "name": "Classificação válida?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1340, 200]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "cond-score",
+              "leftValue": "={{ $json.score }}",
+              "rightValue": 7,
+              "operator": { "type": "number", "operation": "gte" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000a",
+      "name": "Score >= 7?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [1560, 120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.hubapi.com/crm/v3/objects/contacts/batch/upsert",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "hubspotApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { \"inputs\": [ { \"idProperty\": \"email\", \"id\": $json.email, \"properties\": { \"email\": $json.email, \"firstname\": $json.nome, \"company\": $json.empresa, \"jobtitle\": $json.cargo, \"phone\": $json.telefone, \"website\": $json.site, \"hs_lead_status\": \"OPEN\" } } ] } }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "a1000000-0000-4000-8000-00000000000b",
+      "name": "Salvar no HubSpot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, 40],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": { "__rl": true, "mode": "list", "value": "", "cachedResultName": "Escolha a planilha de leads" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Leads" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["row_number"],
+          "value": {
+            "row_number": "={{ $('Validar resposta do LLM').item.json.row_number }}",
+            "status": "enviado_crm",
+            "score": "={{ $('Validar resposta do LLM').item.json.score }}",
+            "justificativa": "={{ $('Validar resposta do LLM').item.json.justificativa }}",
+            "linha_abertura": "={{ $('Validar resposta do LLM').item.json.linha_abertura }}",
+            "erro": "",
+            "atualizado_em": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000c",
+      "name": "Marcar enviado ao CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [2000, 40],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": { "__rl": true, "mode": "list", "value": "", "cachedResultName": "Escolha a planilha de leads" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Leads" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["row_number"],
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "status": "descartado",
+            "score": "={{ $json.score }}",
+            "justificativa": "={{ $json.justificativa }}",
+            "linha_abertura": "={{ $json.linha_abertura }}",
+            "erro": "",
+            "atualizado_em": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000d",
+      "name": "Marcar descartado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1780, 180],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": { "__rl": true, "mode": "list", "value": "", "cachedResultName": "Escolha a planilha de leads" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Leads" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["row_number"],
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "status": "erro",
+            "erro": "={{ $json.erro }}",
+            "atualizado_em": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000e",
+      "name": "Marcar erro",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [1560, 340],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "resource": "sheet",
+        "operation": "update",
+        "documentId": { "__rl": true, "mode": "list", "value": "", "cachedResultName": "Escolha a planilha de leads" },
+        "sheetName": { "__rl": true, "mode": "name", "value": "Leads" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": ["row_number"],
+          "value": {
+            "row_number": "={{ $json.row_number }}",
+            "status": "duplicado",
+            "erro": "={{ $json._motivo }}",
+            "atualizado_em": "={{ $now.toISO() }}"
+          }
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-4000-8000-00000000000f",
+      "name": "Marcar duplicado",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [460, 400],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "connections": {
+    "A cada 15 minutos": {
+      "main": [[{ "node": "Ler leads", "type": "main", "index": 0 }]]
+    },
+    "Ler leads": {
+      "main": [[{ "node": "Selecionar pendentes", "type": "main", "index": 0 }]]
+    },
+    "Selecionar pendentes": {
+      "main": [[{ "node": "Rota por ação", "type": "main", "index": 0 }]]
+    },
+    "Rota por ação": {
+      "main": [
+        [{ "node": "Normalizar campos", "type": "main", "index": 0 }],
+        [{ "node": "Marcar duplicado", "type": "main", "index": 0 }],
+        [{ "node": "Marcar erro", "type": "main", "index": 0 }]
+      ]
+    },
+    "Normalizar campos": {
+      "main": [[{ "node": "Preparar requisição LLM", "type": "main", "index": 0 }]]
+    },
+    "Preparar requisição LLM": {
+      "main": [[{ "node": "Classificar com LLM", "type": "main", "index": 0 }]]
+    },
+    "Classificar com LLM": {
+      "main": [[{ "node": "Validar resposta do LLM", "type": "main", "index": 0 }]]
+    },
+    "Validar resposta do LLM": {
+      "main": [[{ "node": "Classificação válida?", "type": "main", "index": 0 }]]
+    },
+    "Classificação válida?": {
+      "main": [
+        [{ "node": "Score >= 7?", "type": "main", "index": 0 }],
+        [{ "node": "Marcar erro", "type": "main", "index": 0 }]
+      ]
+    },
+    "Score >= 7?": {
+      "main": [
+        [{ "node": "Salvar no HubSpot", "type": "main", "index": 0 }],
+        [{ "node": "Marcar descartado", "type": "main", "index": 0 }]
+      ]
+    },
+    "Salvar no HubSpot": {
+      "main": [[{ "node": "Marcar enviado ao CRM", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "tags": []
+}
