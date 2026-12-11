@@ -1,0 +1,21 @@
+email,nome,empresa,cargo,telefone,site,origem,mensagem,status
+ricardo.mendes@transportesvale.com.br,Ricardo Mendes,Transportes Vale,Coordenador de TI,11 98765-4321,transportesvale.com.br,site,"Precisamos integrar o ERP que roda em WSO2 com o portal do cliente. O time interno nao tem ninguem com experiencia em API Gateway e o prazo do contrato e dezembro.",novo
+fernanda.alves@clinicasorriso.com.br,Fernanda Alves,Clinica Sorriso,Proprietaria,,clinicasorriso.com.br,indicacao,"Quero automatizar o agendamento: hoje a recepcao copia do WhatsApp para a planilha e liga confirmando um por um. Sao 80 consultas por semana.",novo
+contato@maxdistribuidora.com.br,,Max Distribuidora,,(21) 99887-7766,maxdistribuidora.com.br,site,"Temos uma API em Java no meio do caminho e o pessoal de vendas nao consegue ver estoque em tempo real.",novo
+joao.souza@gmail.com,Joao Souza,,,11999998888,,, "Sou estudante de ADS, queria saber como comecar na area de integracao.",novo
+marcos@logisticatop.com.br,Marcos Pereira,Logistica Top,Gerente de Operacoes,47 3344-5566,logisticatop.com.br,site,"Nosso fluxo de devolucao e 100% manual. Queremos n8n ligando o sistema de transportadora ao nosso ERP.",novo
+compras@ferragensoliveira.com.br,,Ferragens Oliveira,,,ferragensoliveira.com.br,cold_outbound,"Vi seu perfil. Precisamos de alguem para manter uma integracao SOAP legada que nenhum dev daqui quer mexer.",erro
+ricardo.mendes@transportesvale.com.br,Ricardo Mendes,Transportes Vale,Coordenador de TI,11 98765-4321,transportesvale.com.br,site,"Precisamos integrar o ERP que roda em WSO2 com o portal do cliente.",novo
+ti@grupoandrade.com.br,Carla Andrade,Grupo Andrade,Gerente de TI,31 98888-1122,grupoandrade.com.br,linkedin,"Temos um projeto de API Gateway com WSO2 parado ha 4 meses. Precisamos de alguem que entre e termine. Orcamento aprovado.",novo
+thiago.reis@outlook.com,Thiago Reis,,,11977776666,,, "Estou procurando vaga de desenvolvedor backend Java, aceito PJ.",novo
+contato@maxdistribuidora.com.br,,Max Distribuidora,,(21) 99887-7766,maxdistribuidora.com.br,site,"Temos uma API em Java no meio do caminho e o pessoal de vendas nao consegue ver estoque em tempo real.",enviado_crm
+paulo@pecasdiesel.com.br,Paulo Nunes,Pecas Diesel,Proprietario,51 99911-2233,pecasdiesel.com.br,site,"Quero um orcamento para site institucional novo.",novo
+ana.ribeiro@escolasaber.com.br,Ana Ribeiro,Escola Saber,Coordenadora,11 95555-4444,escolasaber.com.br,formulario,"Preciso automatizar a matricula: formulario no site, gera contrato em PDF, manda por e-mail e lanca no financeiro. Hoje e tudo manual.",novo
+suporte@oficinaforte.com.br,,Oficina Forte,,,oficinaforte.com.br,site,"Queremos integracao do nosso sistema de estoque com o Mercado Livre. Ja tentamos com freelancer e nao funcionou.",novo
+roberto.lima@construtorahorizonte.com.br,Roberto Lima,Construtora Horizonte,Diretor de Tecnologia,62 98888-0000,construtorahorizonte.com.br,evento,"Conversei com voce no evento. Temos duas APIs WSO2 publicando servicos e precisamos de governanca, versionamento e documentacao. Podemos marcar uma call?",novo
+juliana@boutiqueflor.com.br,Juliana Costa,Boutique Flor,,11 96666-1111,,instagram,"Queria saber o preco de um bot para responder no Instagram.",novo
+dev@agroplus.com.br,Gustavo Prado,AgroPlus,Dev Backend,64 9999-8888,agroplus.com.br,linkedin,"Preciso de ajuda pontual com um middleware em C# que esta com problema de concorrencia. Projeto de 3 semanas, pagamento por entrega.",novo
+contato@vidracariacentral.com.br,,Vidracaria Central,,,vidracariacentral.com.br,site,"Orcamento de vidro temperado para janela 2x1,5",novo
+fernanda.alves@clinicasorriso.com.br,Fernanda Alves,Clinica Sorriso,Proprietaria,,clinicasorriso.com.br,indicacao,"Quero automatizar o agendamento das consultas.",descartado
+lucas.moura@fintechpay.com.br,Lucas Moura,Fintech Pay,Head de Plataforma,11 97777-2222,fintechpay.com.br,linkedin,"Estamos migrando 14 integracoes internas para um API Gateway. Precisamos de um especialista WSO2 para desenhar a arquitetura e treinar o time. Contrato de 3 meses.",novo
+maria.benta@hotmail.com,Maria Benta,,,11988887777,,, "Oi, tudo bem? Vim pelo LinkedIn",novo
